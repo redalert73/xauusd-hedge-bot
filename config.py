@@ -76,7 +76,7 @@ SINGLE_POSITION = True
 # Conferma manuale: il bot traccia un segnale (SL/TP, stop del giorno) solo se scrivi /eseguito.
 # Se non confermi entro CONFIRM_TIMEOUT_MIN minuti il segnale scade, non conta e puo' arrivarne un altro.
 REQUIRE_CONFIRMATION = True
-CONFIRM_TIMEOUT_MIN = 15
+CONFIRM_TIMEOUT_MIN = 30
 CONFIRM_REMINDER_MIN = 5       # promemoria se non confermi entro 5 minuti (0 = spento)
 MORNING_PING_MIN = 5           # messaggio "bot attivo" 5 minuti prima dell'inizio (0 = spento)
 STOP_AFTER_EXECUTION = False  # True: dopo il primo segnale eseguito niente altro per quel giorno.
