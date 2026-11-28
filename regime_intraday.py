@@ -8,16 +8,19 @@
 # e ha lo stesso segno della scelta. Il verdetto non dice nulla sulla quota di SL assoluta.
 
 import math
+import os
 import sys
+import time
 
 import numpy as np
 import pandas as pd
+import requests
 
 import config
 import backtest_hedge as bh
 from regime_ciss import fetch_ciss
 
-PAGES = 20            # circa un anno di M5
+PAGES = 60            # circa tre anni di M5 (60 pagine da 5000 candele, circa 65 minuti)
 TRAIN_FRAC = 0.6
 ALPHA = 0.05
 MIN_N = 30
@@ -41,6 +44,38 @@ def two_prop(k1, n1, k2, n2):
     return p1 - p2, z, math.erfc(abs(z) / math.sqrt(2))
 
 
+def fetch_history(pages):
+    """Come bh.fetch_history ma con attesa di 65 s: il piano gratuito conta i crediti per minuto."""
+    key = os.getenv("TWELVE_DATA_API_KEY")
+    if not key:
+        sys.exit("TWELVE_DATA_API_KEY mancante.")
+    frames, end = [], None
+    for k in range(pages):
+        params = {"symbol": config.SYMBOL, "interval": config.TIMEFRAME, "outputsize": 5000,
+                  "timezone": "UTC", "apikey": key}
+        if end:
+            params["end_date"] = end
+        data = {}
+        for attempt in range(3):
+            data = requests.get(bh.TD_URL, params=params, timeout=30).json()
+            if "values" in data:
+                break
+            print(f"Pagina {k + 1} tentativo {attempt + 1}: {str(data.get('message'))[:120]}")
+            time.sleep(65)
+        if "values" not in data:
+            print(f"Interrompo il download alla pagina {k + 1}.")
+            break
+        part = pd.DataFrame(data["values"])
+        part["datetime"] = pd.to_datetime(part["datetime"])
+        frames.append(part)
+        end = (part["datetime"].min() - pd.Timedelta(seconds=1)).strftime("%Y-%m-%d %H:%M:%S")
+        print(f"Pagina {k + 1}/{pages}: {len(part)} candele fino a {part['datetime'].min()}")
+        time.sleep(65)
+    if not frames:
+        sys.exit("Nessun dato scaricato.")
+    return bh.clean(pd.concat(frames))
+
+
 def analyze(df, ciss):
     ctx = bh.Ctx(df)
     trades = bh.sequential_trades(ctx, df)
@@ -57,11 +92,13 @@ def analyze(df, ciss):
     cut_date = tr["date"].iloc[int(len(tr) * TRAIN_FRAC)]
     ciss_prev = ciss.shift(1).dropna()
     q = ciss_prev[ciss_prev.index < cut_date].quantile(0.75)
-    tr["stress"] = tr["date"].map(lambda d: ciss_prev.get(d, np.nan) >= q)
-    tr = tr.dropna(subset=["stress"])
-    tr["stress"] = tr["stress"].astype(bool)
+    tr["ciss"] = tr["date"].map(ciss_prev)
+    n_before = len(tr)
+    tr = tr.dropna(subset=["ciss"])          # giorni senza CISS: esclusi, non contati come "normali"
+    tr["stress"] = tr["ciss"] >= q
     k_all, n_all = int(tr["sl"].sum()), len(tr)
     out = [f"Trade risolti: {n_all} (SL {k_all}, TP {n_all - k_all}) | SL prima del TP: {k_all / n_all:.1%}",
+           f"Trade con CISS disponibile: {len(tr)} su {n_before} | ultimo CISS: {ciss.index[-1].date()}",
            f"Soglia stress alto (scelta): CISS > {q:.4f}"]
     verdict = {"train": None, "test": None}
     for name, part in (("SCELTA", tr[tr["date"] < cut_date]), ("VERIFICA", tr[tr["date"] >= cut_date])):
@@ -84,7 +121,7 @@ def analyze(df, ciss):
 
 
 def main():
-    df = bh.fetch_history(PAGES)
+    df = fetch_history(PAGES)
     ciss = fetch_ciss()
     print(f"Dati M5: {len(df)} candele dal {df.index[0]} al {df.index[-1]} (UTC)")
     print(analyze(df, ciss))
