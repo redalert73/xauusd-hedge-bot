@@ -93,9 +93,9 @@ def next_sl_usd(loss_today, net_today=None):
         remaining = target + net_today
         if remaining <= 0.5:
             return None
-        sl = max(remaining, getattr(config, "MIN_COMPLETION_SL_USD", 300.0))
-        cap = getattr(config, "MAX_SL_USD", 6000.0)
-        return min(sl, cap) if cap else sl
+        # SL fisso: ogni segnale ha lo SL base (mai SL piu' piccoli). La giornata si chiude
+        # quando il saldo scende a -obiettivo, anche se lo SL la supera.
+        return config.SL_USD
     remaining = target - loss_today
     if remaining <= 0.5:
         return None

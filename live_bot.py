@@ -160,6 +160,7 @@ def signal_message(sig, loser, mirror, when_rome, sl_usd=None, loss_today=0.0, n
         + f"Chiusura automatica: {config.FORCE_CLOSE:%H:%M} | Segnale n. {{n}} di oggi"
         + ("\nPosizione unica: non ne apro altre finche' non ti scrivo l'esito." if config.SINGLE_POSITION else "")
         + (f"\nSe lo apri, premi Eseguito (o scrivi /eseguito) entro {config.CONFIRM_TIMEOUT_MIN} minuti: solo allora lo seguo." if config.REQUIRE_CONFIRMATION else "")
+        + ("\nDOPO L'APERTURA scrivi /prezzo <prezzo reale>, es. /prezzo 4402.15: ricalcolo SL e TP esatti." if config.REQUIRE_CONFIRMATION else "")
     )
 
 
@@ -182,7 +183,7 @@ def manage_positions(st, df, now_rome):
             if age_min > config.CONFIRM_TIMEOUT_MIN or core.at_or_past_force_close(now_rome):
                 st["signals_today"] = max(0, st["signals_today"] - 1)
                 notifier.send_notification(
-                    f"Segnale delle {label} scaduto: non confermato con /eseguito, non lo seguo e non conta."
+                    f"Segnale delle {label} scaduto: non confermato con /eseguito. NON aprirlo: non conta."
                 )
             else:
                 remind = getattr(config, "CONFIRM_REMINDER_MIN", 5)
@@ -196,11 +197,29 @@ def manage_positions(st, df, now_rome):
                         f"PERDENTE {op['loser']} {config.LOT_SIZE} | SPECULARE {mirror_dir} {config.MIRROR_LOT}\n"
                         f"Prezzo del segnale {p2(op['entry'])} | ultimo prezzo {p2(now_px)}\n"
                         f"Se entri ora, SL a {core.sl_points(sl_usd):.2f} pt dal TUO prezzo di ingresso.\n"
-                        f"Restano circa {left} minuti: se lo apri, premi Eseguito."
+                        f"Restano circa {left} minuti: se lo apri, premi Eseguito, poi scrivi /prezzo <prezzo reale>."
+                    )
+                remind2 = getattr(config, "CONFIRM_REMINDER2_MIN", 0)
+                if remind2 and age_min >= remind2 and not op.get("reminded2"):
+                    op["reminded2"] = True
+                    left = max(1, int(config.CONFIRM_TIMEOUT_MIN - age_min))
+                    notifier.send_notification(
+                        f"ULTIMO PROMEMORIA: segnale delle {label} non confermato.\n"
+                        f"Mancano circa {left} minuti. Se lo hai aperto: premi Eseguito, poi scrivi /prezzo <prezzo reale>.\n"
+                        "Se non lo apri, non fare nulla: scade da solo."
                     )
                 remaining.append(op)
             continue
 
+        if op.get("confirmed_at") and not op.get("price_set") and not op.get("price_reminded"):
+            since = (now_rome - pd.Timestamp(op["confirmed_at"])).total_seconds() / 60
+            prem = getattr(config, "PRICE_REMINDER_MIN", 0)
+            if prem and since >= prem:
+                op["price_reminded"] = True
+                notifier.send_notification(
+                    f"MANCA IL PREZZO REALE del segnale delle {label}.\n"
+                    "Scrivi /prezzo <prezzo a cui sei entrato>, es. /prezzo 4402.15.\n"
+                    "Finche' non lo scrivi, SL e TP sono quelli del prezzo del segnale.")
         for ts, b in df[df.index > start].iterrows():
             outcome, slip, adverse_usd = core.step_outcome(op["loser"], op["entry"], b["high"], b["low"], sl_usd, slip_usd)
             if slip:
@@ -374,6 +393,50 @@ def maybe_new_signal(st, df, now_rome):
         st["last_signal_candle"] = prev_candle
 
 
+def parse_usd(txt):
+    """Accetta -1200, -1200,50, -1.200, +800 (dollari). None se non e' un numero sensato."""
+    t = txt.replace(" ", "").replace("$", "").replace("USD", "")
+    if "," in t and "." in t:
+        t = t.replace(".", "").replace(",", ".")
+    else:
+        t = t.replace(",", ".")
+    try:
+        v = float(t)
+    except ValueError:
+        return None
+    return v if abs(v) <= 50000 else None
+
+
+def set_day_balance(st, arg):
+    """/saldo -1200: chiude a mano la posizione aperta e imposta il saldo di oggi (conto virtuale, $).
+    I segnali successivi recuperano fino all'obiettivo giornaliero, come se il saldo fosse quello reale."""
+    if not arg:
+        notifier.send_notification(
+            f"Saldo di oggi: {core.fmt_usd(st['stats']['pnl_usd'], True)}. "
+            "Per cambiarlo scrivi /saldo <valore>, per esempio /saldo -1200 (conto virtuale, in dollari).")
+        return
+    val = parse_usd(arg)
+    if val is None:
+        notifier.send_notification("Valore non valido. Esempio: /saldo -1200")
+        return
+    closed = len(st["positions"])
+    st["positions"] = []
+    st["stats"]["pnl_usd"] = float(val)
+    st["stats"]["CHIUSURA"] = st["stats"].get("CHIUSURA", 0) + closed
+    st["loss_today"] = max(0.0, -float(val))
+    nxt = core.next_sl_usd(st["loss_today"], st["stats"]["pnl_usd"])
+    st["done_today"] = nxt is None
+    if nxt is None:
+        tail = "Obiettivo raggiunto: nessun altro segnale oggi."
+    else:
+        tail = (f"Prossimo segnale: SL {core.fmt_usd(nxt)} "
+                f"(obiettivo di oggi {core.fmt_usd(-config.DAILY_LOSS_TARGET_USD, True)}).")
+    notifier.send_notification(
+        f"SALDO AGGIORNATO: oggi {core.fmt_usd(val, True)} sul conto virtuale.\n"
+        + (f"Posizione aperta chiusa a mano ({closed}).\n" if closed else "Nessuna posizione aperta.\n")
+        + tail)
+
+
 # ---------- comandi e riepilogo ----------
 def handle_commands(st):
     cmds, st["tg_offset"] = notifier.fetch_commands(st["tg_offset"])
@@ -381,6 +444,8 @@ def handle_commands(st):
         c, _, arg = full.partition(" ")
         if c in ("/prezzo", "/p", "/ingresso"):
             set_entry_price(st, arg.strip())
+        elif c in ("/saldo", "/chiuso"):
+            set_day_balance(st, arg.strip())
         elif c in ("/stop", "/ferma", "/pausa"):
             st["paused"] = True
             notifier.send_notification("Nuovi segnali in pausa. I segnali aperti restano monitorati. /riprendi per riattivare.")
@@ -394,10 +459,11 @@ def handle_commands(st):
                 notifier.send_notification("Nessun segnale in attesa di conferma.")
             for op in pend:
                 op["confirmed"] = True
+                op["confirmed_at"] = pd.Timestamp.now(tz=config.TIMEZONE).isoformat()
                 if config.STOP_AFTER_EXECUTION:
                     st["done_today"] = True
                 lab = core.candle_end_rome(pd.Timestamp(op["candle_start"])).strftime("%H:%M")
-                notifier.send_notification(f"Ricevuto: segnale delle {lab} eseguito. Lo monitoro fino a SL/TP/{config.FORCE_CLOSE:%H:%M}."
+                notifier.send_notification(f"Ricevuto: segnale delle {lab} eseguito. Lo monitoro fino a SL/TP/{config.FORCE_CLOSE:%H:%M}. Ora scrivi /prezzo <prezzo reale>, es. /prezzo 4402.15."
                                            + (" Nessun altro segnale oggi." if config.STOP_AFTER_EXECUTION else ""))
         elif c == "/fatto":
             st["done_today"] = True
@@ -453,6 +519,7 @@ def set_entry_price(st, arg):
     op["signal_entry"] = ref
     op["entry"] = price
     op["confirmed"] = True
+    op["price_set"] = True
     if was_pending and config.STOP_AFTER_EXECUTION:
         st["done_today"] = True
     sl_usd = op.get("sl_usd") or config.SL_USD
@@ -486,7 +553,8 @@ def maybe_morning(st, now_rome):
         notifier.send_notification(
             f"Buongiorno: bot attivo. Primo segnale possibile dalle {config.SIGNAL_START:%H:%M}.\n"
             f"Oggi fino a {config.MAX_SIGNALS_PER_DAY} segnali, l'ultimo entro le {(last or config.SIGNAL_END):%H:%M}. "
-            f"SL {core.fmt_usd(config.SL_USD)} | TP {core.fmt_usd(config.TP_USD)} | conferma entro {config.CONFIRM_TIMEOUT_MIN} min."
+            f"SL {core.fmt_usd(config.SL_USD)} | TP {core.fmt_usd(config.TP_USD)} | conferma entro {config.CONFIRM_TIMEOUT_MIN} min.\n"
+            "Procedura: apri, premi Eseguito, scrivi /prezzo <prezzo reale>."
         )
 
 

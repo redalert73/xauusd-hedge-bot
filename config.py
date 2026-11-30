@@ -39,16 +39,16 @@ DAILY_LOSS_TARGET_USD = 2000.0
 # "netto": l'obiettivo e' il SALDO del giorno, TP compresi. Dopo un TP da +2.000 il segnale successivo ha SL 4.000,
 # cosi' se viene toccato la giornata chiude a -2.000. "lordo": somma dei soli SL toccati (metodo precedente).
 DAILY_TARGET_MODE = "netto"
-MAX_SL_USD =2000.0              # tetto dello SL adattato (oltre ~58 pt raramente si tocca in giornata)
+MAX_SL_USD = 2200.0             # tetto dello SL adattato: non supera lo SL base (2.200$)
 MIN_COMPLETION_SL_USD = 300.0   # SL minimo del segnale di completamento (verifica lo "Stops level" di XAUUSD su MT5)
 
 # --- Livelli di rischio (broker PERDENTE) ---
-SL_USD = 2000.0           # OBIETTIVO dei segnali: la gamba perdente deve toccare lo SL
-TP_USD = 2200.0           # esito da evitare
+SL_USD = 2200.0           # OBIETTIVO dei segnali: la gamba perdente deve toccare lo SL
+TP_USD = 2000.0           # esito da evitare
 SLIPPAGE_MAX_USD = 2600.0 # il saldo della giornata non deve mai scendere sotto -2.600 (limite del broker 3.000)
 
-SL_POINTS = SL_USD / USD_PER_POINT                # ~21.15
-TP_POINTS = TP_USD / USD_PER_POINT                # ~19.23
+SL_POINTS = SL_USD / USD_PER_POINT                # ~21.15 (2.200$)
+TP_POINTS = TP_USD / USD_PER_POINT                # ~19.23 (2.000$)
 SLIPPAGE_POINTS = SLIPPAGE_MAX_USD / USD_PER_POINT  # 25.00
 
 # --- Orari (sempre ora italiana, gestisce da solo ora legale/solare) ---
@@ -78,17 +78,19 @@ SINGLE_POSITION = True
 REQUIRE_CONFIRMATION = True
 CONFIRM_TIMEOUT_MIN = 30
 CONFIRM_REMINDER_MIN = 5       # promemoria se non confermi entro 5 minuti (0 = spento)
+CONFIRM_REMINDER2_MIN = 15     # secondo promemoria, se ancora non confermato (0 = spento)
+PRICE_REMINDER_MIN = 5         # dopo /eseguito: se non mandi il prezzo reale entro 5 minuti, te lo ricordo (0 = spento)
 MORNING_PING_MIN = 5           # messaggio "bot attivo" 5 minuti prima dell'inizio (0 = spento)
 STOP_AFTER_EXECUTION = False  # True: dopo il primo segnale eseguito niente altro per quel giorno.
 #   False = "riprova dopo un TP": dopo un TP (o chiusura senza esito) puo' arrivare un nuovo segnale; dopo lo SL si ferma.
-#   Backtest (255 giorni): 2 tentativi con BASE_RELAX_LEVEL=1, TARGET=2, MAX=2, GAP=10 -> SL in ~64% dei giorni; 3 tentativi -> ~69%.
+#   Per i numeri aggiornati vedi il report di backtest_hedge.py (non tarare su un singolo risultato).
 # Preset (validi solo con SINGLE_POSITION = False) (BASE_RELAX_LEVEL / TARGET / MAX / GAP):
 #   qualita' prima  : 0 /  4 /  8 / 20   <- attuale: pochi segnali, i migliori per primi
 #   piu' tentativi  : 1 /  8 / 20 / 10   (~10 segnali/giorno, ~10 posizioni aperte insieme)
 #   massimo         : 1 / 12 / 30 /  5   (~15 segnali/giorno: poco in piu' sui giorni con SL)
 BASE_RELAX_LEVEL = 2          # livelli sempre attivi: 0 = solo selettivo, 1 = + esteso. Livelli piu' larghi solo se sei in ritardo
 TARGET_SIGNALS_PER_DAY = 2    # il bot allenta i filtri man mano che passa il tempo finche' non arrivano questi segnali
-MAX_SIGNALS_PER_DAY = 3       # massimo di segnali al giorno: il successivo arriva solo dopo un TP; raggiunto l'obiettivo il bot si ferma
+MAX_SIGNALS_PER_DAY = 4       # massimo di segnali al giorno; raggiunto l'obiettivo (saldo <= -2.000$) il bot si ferma
 MIN_SIGNAL_GAP_MIN = 10       # distanza minima tra due segnali (evita raffiche sulla stessa mossa)
 PACE_DEADLINE_FRAC = 0.6      # il target va raggiunto entro il 60% della finestra (~14:24): piu' tempo per risolversi
 QUOTA_FRAC = 0.5              # oltre il 50% della finestra (~13:00), se sei sotto target scatta il livello "quota"
