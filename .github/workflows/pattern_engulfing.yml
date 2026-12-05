@@ -1,0 +1,24 @@
+name: pattern_engulfing
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Test engulfing
+        env:
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+        run: |
+          set -o pipefail
+          python pattern_engulfing.py 2>&1 | tee pattern_engulfing_report.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pattern_engulfing_report
+          path: pattern_engulfing_report.txt
