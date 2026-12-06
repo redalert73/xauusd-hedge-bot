@@ -37,6 +37,7 @@ def new_state(day):
         "schema": SCHEMA,
         "day": day,
         "signals_today": 0,
+        "tp_streak": 0,            # TP presi di fila oggi (uno SL o un'esecuzione anomala azzera il conteggio)
         "paused": False,
         "done_today": False,       # /fatto: hai gia' toccato lo SL, niente altri segnali oggi
         "positions": [],           # segnali ancora aperti
@@ -235,6 +236,13 @@ def manage_positions(st, df, now_rome):
                 pnl = -sl_usd if outcome == "SL" else config.TP_USD
                 stats[outcome] += 1
                 stats["pnl_usd"] += pnl
+                st["tp_streak"] = (st.get("tp_streak", 0) + 1) if outcome == "TP" else 0
+                stop_n = getattr(config, "STOP_AFTER_TP_STREAK", 0)
+                if outcome == "TP" and stop_n and st["tp_streak"] >= stop_n:
+                    st["done_today"] = True
+                    notifier.send_notification(
+                        f"STOP SEGNALI: {st['tp_streak']} TP di fila. Per oggi nessun altro segnale."
+                    )
                 if outcome == "SL":
                     txt = (f"SL TOCCATO sul segnale delle {label} "
                            f"({core.fmt_usd(-sl_usd, True)}).\n"
@@ -350,8 +358,7 @@ def maybe_new_signal(st, df, now_rome):
         return  # dati non freschi (mercato chiuso o ritardo): troppo tardi per entrare
     net_today = st["stats"]["pnl_usd"]
     sl_pre = core.next_sl_usd(st.get("loss_today", 0.0), net_today)
-    allowed = core.in_signal_window if (sl_pre is not None and sl_pre < config.SL_USD - 0.5) else core.signal_allowed
-    if not allowed(end_rome) or not allowed(now_rome):      # il limite delle 15:00 non vale per il completamento (SL piccolo)
+    if not core.signal_allowed(end_rome) or not core.signal_allowed(now_rome):   # nessun segnale dopo LAST_SIGNAL_TIME (17:00), sempre
         return
     if st["last_signal_candle"] == str(last_start):
         return

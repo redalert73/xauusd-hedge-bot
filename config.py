@@ -39,7 +39,8 @@ DAILY_LOSS_TARGET_USD = 2000.0
 # "netto": l'obiettivo e' il SALDO del giorno, TP compresi. Dopo un TP da +2.000 il segnale successivo ha SL 4.000,
 # cosi' se viene toccato la giornata chiude a -2.000. "lordo": somma dei soli SL toccati (metodo precedente).
 DAILY_TARGET_MODE = "netto"
-MAX_SL_USD = 2200.0             # tetto dello SL adattato: non supera lo SL base (2.200$)
+MAX_SL_USD = 2200.0             # SL massimo per segnale (usato solo se il saldo di oggi e' positivo)
+MIN_SL_USD = 2000.0             # SL minimo per segnale: mai sotto 2.000$
 MIN_COMPLETION_SL_USD = 300.0   # SL minimo del segnale di completamento (verifica lo "Stops level" di XAUUSD su MT5)
 
 # --- Livelli di rischio (broker PERDENTE) ---
@@ -54,7 +55,7 @@ SLIPPAGE_POINTS = SLIPPAGE_MAX_USD / USD_PER_POINT  # 25.00
 # --- Orari (sempre ora italiana, gestisce da solo ora legale/solare) ---
 TIMEZONE = "Europe/Rome"
 SIGNAL_START = time(6, 0)     # primo segnale inviabile
-SIGNAL_END = time(20, 0)      # nessun nuovo segnale da questo orario
+SIGNAL_END = time(17, 0)      # nessun nuovo segnale da questo orario (allineato a LAST_SIGNAL_TIME)
 FORCE_CLOSE = time(21, 45)    # chiusura automatica di tutte le posizioni
 LAST_SIGNAL_TIME = time(17, 0)  # ultimo segnale alle 17:00: dopo, SL e TP spesso non vengono toccati prima delle 21:45 (dati reali)
 
@@ -91,6 +92,7 @@ STOP_AFTER_EXECUTION = False  # True: dopo il primo segnale eseguito niente altr
 BASE_RELAX_LEVEL = 2          # livelli sempre attivi: 0 = solo selettivo, 1 = + esteso. Livelli piu' larghi solo se sei in ritardo
 TARGET_SIGNALS_PER_DAY = 2    # il bot allenta i filtri man mano che passa il tempo finche' non arrivano questi segnali
 MAX_SIGNALS_PER_DAY = 4       # massimo di segnali al giorno; raggiunto l'obiettivo (saldo <= -2.000$) il bot si ferma
+STOP_AFTER_TP_STREAK = 2     # dopo questo numero di TP di fila i segnali si fermano per il giorno (0 = spento)
 MIN_SIGNAL_GAP_MIN = 10       # distanza minima tra due segnali (evita raffiche sulla stessa mossa)
 PACE_DEADLINE_FRAC = 0.6      # il target va raggiunto entro il 60% della finestra (~14:24): piu' tempo per risolversi
 QUOTA_FRAC = 0.5              # oltre il 50% della finestra (~13:00), se sei sotto target scatta il livello "quota"
