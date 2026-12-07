@@ -89,7 +89,7 @@ STOP_AFTER_EXECUTION = False  # True: dopo il primo segnale eseguito niente altr
 #   qualita' prima  : 0 /  4 /  8 / 20   <- attuale: pochi segnali, i migliori per primi
 #   piu' tentativi  : 1 /  8 / 20 / 10   (~10 segnali/giorno, ~10 posizioni aperte insieme)
 #   massimo         : 1 / 12 / 30 /  5   (~15 segnali/giorno: poco in piu' sui giorni con SL)
-BASE_RELAX_LEVEL = 1          # livello sempre attivo: 0 = solo selettivo, 1 = + esteso. Il livello 2 (quota) solo se sei in ritardo o dopo le 11:30
+BASE_RELAX_LEVEL = 0          # livello sempre attivo: 0 = solo selettivo, 1 = + esteso. Il livello 2 (quota) solo se sei in ritardo o dopo le 11:30
 TARGET_SIGNALS_PER_DAY = 2    # il bot allenta i filtri man mano che passa il tempo finche' non arrivano questi segnali
 MAX_SIGNALS_PER_DAY = 4       # massimo di segnali al giorno; raggiunto l'obiettivo (saldo <= -2.000$) il bot si ferma
 STOP_AFTER_TP_STREAK = 2     # dopo questo numero di TP di fila i segnali si fermano per il giorno (0 = spento)
