@@ -526,11 +526,16 @@ def set_entry_price(st, arg):
         return
     op = st["positions"][-1]
     ref = op.get("signal_entry", op["entry"])
-    if abs(price - ref) > 5:
-        st["positions"].remove(op)
+    dist = abs(price - ref)
+    if dist > 5 and op.get("price_warned") != round(price, 2):
+        op["price_warned"] = round(price, 2)
         notifier.send_notification(
-            f"Prezzo {p2(price)} lontano piu' di 5 punti dal segnale ({p2(ref)}): segnale considerato NON eseguito.")
+            f"Prezzo {p2(price)} distante {dist:.2f} punti dal segnale ({p2(ref)}). Se e' il prezzo giusto, "
+            f"riscrivi lo stesso /prezzo {p2(price)} per confermarlo. Il segnale resta aperto.")
         return
+    if dist > 2:
+        notifier.send_notification(
+            f"Attenzione: entrata a {dist:.2f} punti dal segnale (soglia consigliata: 2). Il bot la registra comunque.")
     was_pending = not op.get("confirmed", True)
     op["signal_entry"] = ref
     op["entry"] = price
