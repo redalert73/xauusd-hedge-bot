@@ -36,6 +36,7 @@ MIRROR_LOT_RATIO = MIRROR_LOT / LOT_SIZE  # ~0.106: usato per i P&L in dollari
 # Con 2.500$ un solo SL da 2.200$ non basta: dopo il primo SL il bot manda un segnale di COMPLETAMENTO
 # con SL = quanto manca (minimo MIN_COMPLETION_SL_USD). Si ferma quando la somma degli SL arriva a questo valore.
 DAILY_LOSS_TARGET_USD = 2000.0
+DAILY_LOSS_TARGET_MULTI_USD = 2200.0   # obiettivo se il giorno non si chiude con un solo trade (es. dopo un TP)
 # "netto": l'obiettivo e' il SALDO del giorno, TP compresi. Dopo un TP da +2.000 il segnale successivo ha SL 4.000,
 # cosi' se viene toccato la giornata chiude a -2.000. "lordo": somma dei soli SL toccati (metodo precedente).
 DAILY_TARGET_MODE = "netto"

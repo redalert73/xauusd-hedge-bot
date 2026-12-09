@@ -82,20 +82,35 @@ def target_mode():
     return getattr(config, "DAILY_TARGET_MODE", "netto")
 
 
-def next_sl_usd(loss_today, net_today=None):
+def daily_target(stats):
+    """Obiettivo del giorno (in $). 2.000$ con il primo trade; se il primo trade non ha chiuso la giornata
+    (es. un TP), l'obiettivo sale a 2.200$ per i trade successivi. Solo modalita' netta."""
+    base = getattr(config, "DAILY_LOSS_TARGET_USD", 0)
+    multi = getattr(config, "DAILY_LOSS_TARGET_MULTI_USD", base)
+    done = sum(stats.get(k, 0) for k in ("SL", "TP", "AMBIGUO", "CHIUSURA"))
+    net = stats.get("pnl_usd", 0.0)
+    if base and target_mode() == "netto" and done >= 1 and net > -base + 0.5:
+        return multi
+    return base
+
+
+def next_sl_usd(loss_today, net_today=None, target=None):
     """SL (in $) del prossimo segnale. None = obiettivo giornaliero gia' raggiunto.
     Modalita' netta: lo SL e' quanto serve per chiudere il giorno a -obiettivo, contando i TP gia' presi
     (es. dopo un TP da +2.000 il prossimo SL e' 4.000), con un tetto MAX_SL_USD."""
-    target = getattr(config, "DAILY_LOSS_TARGET_USD", 0)
+    if target is None:
+        target = getattr(config, "DAILY_LOSS_TARGET_USD", 0)
     if not target:
         return config.SL_USD
     if target_mode() == "netto" and net_today is not None:
         remaining = target + net_today
         if remaining <= 0.5:
             return None
-        # SL fisso: ogni segnale ha lo SL base (mai SL piu' piccoli). La giornata si chiude
-        # quando il saldo scende a -obiettivo, anche se lo SL la supera.
-        return config.SL_USD
+        # SL = quanto serve per arrivare a -obiettivo, limitato tra MIN_SL_USD (2.000$) e MAX_SL_USD (2.200$).
+        # Con saldo sotto zero il minimo fa chiudere la giornata oltre l'obiettivo, mai sotto il minimo.
+        lo = getattr(config, "MIN_SL_USD", 2000.0)
+        hi = getattr(config, "MAX_SL_USD", 2200.0)
+        return min(max(remaining, lo), hi)
     remaining = target - loss_today
     if remaining <= 0.5:
         return None

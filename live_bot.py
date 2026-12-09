@@ -249,8 +249,8 @@ def manage_positions(st, df, now_rome):
                            f"({core.fmt_usd(-sl_usd, True)}).\n"
                            f"Lo speculare e' in TP ({core.fmt_usd(sl_usd * r, True)}): chiudi entrambe se non gia' fatto.\n")
                     st["loss_today"] = st.get("loss_today", 0.0) + sl_usd
-                    target = config.DAILY_LOSS_TARGET_USD
-                    nxt = core.next_sl_usd(st["loss_today"], stats["pnl_usd"])
+                    target = core.daily_target(stats)
+                    nxt = core.next_sl_usd(st["loss_today"], stats["pnl_usd"], target)
                     netto = core.target_mode() == "netto"
                     if not target or nxt is None:
                         st["done_today"] = True      # obiettivo del giorno raggiunto: basta
@@ -270,8 +270,8 @@ def manage_positions(st, df, now_rome):
                            + ("Per oggi hai finito: nessun altro segnale." if (config.STOP_AFTER_EXECUTION and not config.DAILY_LOSS_TARGET_USD)
                               else "Cerco un nuovo segnale se c'e' ancora tempo (max " f"{config.MAX_SIGNALS_PER_DAY} al giorno)."
                                    + (f"\nSaldo di oggi {core.fmt_usd(stats['pnl_usd'], True)}: il prossimo SL sara' "
-                                      f"{core.fmt_usd(core.next_sl_usd(st.get('loss_today', 0.0), stats['pnl_usd']) or 0)} "
-                                      f"per chiudere la giornata a {core.fmt_usd(-config.DAILY_LOSS_TARGET_USD, True)}."
+                                      f"{core.fmt_usd(core.next_sl_usd(st.get('loss_today', 0.0), stats['pnl_usd'], core.daily_target(stats)) or 0)} "
+                                      f"per chiudere la giornata a {core.fmt_usd(-core.daily_target(stats), True)}."
                                       if core.target_mode() == "netto" and config.DAILY_LOSS_TARGET_USD else "")))
                 else:
                     txt = (f"Segnale delle {label}: SL e TP toccati nella stessa candela M5, ordine non ricostruibile.\n"
@@ -290,7 +290,7 @@ def manage_positions(st, df, now_rome):
             stats["pnl_usd"] += pnl
             extra = ""
             if (config.DAILY_LOSS_TARGET_USD and core.target_mode() == "netto"
-                    and core.next_sl_usd(st.get("loss_today", 0.0), stats["pnl_usd"]) is None):
+                    and core.next_sl_usd(st.get("loss_today", 0.0), stats["pnl_usd"], core.daily_target(stats)) is None):
                 st["done_today"] = True
                 extra = f"\nOBIETTIVO GIORNALIERO RAGGIUNTO: saldo di oggi {core.fmt_usd(stats['pnl_usd'], True)}."
             notifier.send_notification(
@@ -358,7 +358,7 @@ def maybe_new_signal(st, df, now_rome):
     if age_min > config.MAX_SIGNAL_AGE_MIN or age_min < -1:
         return  # dati non freschi (mercato chiuso o ritardo): troppo tardi per entrare
     net_today = st["stats"]["pnl_usd"]
-    sl_pre = core.next_sl_usd(st.get("loss_today", 0.0), net_today)
+    sl_pre = core.next_sl_usd(st.get("loss_today", 0.0), net_today, core.daily_target(st["stats"]))
     if not core.signal_allowed(end_rome) or not core.signal_allowed(now_rome):   # nessun segnale dopo LAST_SIGNAL_TIME (17:00), sempre
         return
     if st["last_signal_candle"] == str(last_start):
@@ -369,7 +369,7 @@ def maybe_new_signal(st, df, now_rome):
     if not core.gap_ok(gap):
         return
 
-    sl_usd = core.next_sl_usd(st.get("loss_today", 0.0), net_today)
+    sl_usd = core.next_sl_usd(st.get("loss_today", 0.0), net_today, core.daily_target(st["stats"]))
     slip_usd = core.slip_usd_for(net_today)
     if sl_usd is None:
         st["done_today"] = True
@@ -432,13 +432,13 @@ def set_day_balance(st, arg):
     st["stats"]["pnl_usd"] = float(val)
     st["stats"]["CHIUSURA"] = st["stats"].get("CHIUSURA", 0) + closed
     st["loss_today"] = max(0.0, -float(val))
-    nxt = core.next_sl_usd(st["loss_today"], st["stats"]["pnl_usd"])
+    nxt = core.next_sl_usd(st["loss_today"], st["stats"]["pnl_usd"], core.daily_target(st["stats"]))
     st["done_today"] = nxt is None
     if nxt is None:
         tail = "Obiettivo raggiunto: nessun altro segnale oggi."
     else:
         tail = (f"Prossimo segnale: SL {core.fmt_usd(nxt)} "
-                f"(obiettivo di oggi {core.fmt_usd(-config.DAILY_LOSS_TARGET_USD, True)}).")
+                f"(obiettivo di oggi {core.fmt_usd(-core.daily_target(st['stats']), True)}).")
     notifier.send_notification(
         f"SALDO AGGIORNATO: oggi {core.fmt_usd(val, True)} sul conto virtuale.\n"
         + (f"Posizione aperta chiusa a mano ({closed}).\n" if closed else "Nessuna posizione aperta.\n")
