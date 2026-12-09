@@ -161,6 +161,7 @@ def signal_message(sig, loser, mirror, when_rome, sl_usd=None, loss_today=0.0, n
         + f"Chiusura automatica: {config.FORCE_CLOSE:%H:%M} | Segnale n. {{n}} di oggi"
         + ("\nPosizione unica: non ne apro altre finche' non ti scrivo l'esito." if config.SINGLE_POSITION else "")
         + (f"\nSe lo apri, premi Eseguito (o scrivi /eseguito) entro {config.CONFIRM_TIMEOUT_MIN} minuti: solo allora lo seguo." if config.REQUIRE_CONFIRMATION else "")
+        + (f"\nEntra solo se il prezzo e' ancora entro 2 punti dal segnale: altrimenti premi Non eseguito." if config.REQUIRE_CONFIRMATION else "")
         + ("\nDOPO L'APERTURA scrivi /prezzo <prezzo reale>, es. /prezzo 4402.15: ricalcolo SL e TP esatti." if config.REQUIRE_CONFIRMATION else "")
     )
 
@@ -460,6 +461,13 @@ def handle_commands(st):
             st["paused"] = False
             st["done_today"] = False
             notifier.send_notification("Segnali riattivati.")
+        elif c == "/noneseguito":
+            pend = [op for op in st["positions"] if not op.get("confirmed", True)]
+            if not pend:
+                notifier.send_notification("Nessun segnale in attesa: niente da annullare.")
+            for op in pend:
+                st["positions"].remove(op)
+                notifier.send_notification("Segnale annullato: non lo seguo e non conta nelle statistiche.")
         elif c in ("/eseguito", "/preso", "/ok"):
             pend = [op for op in st["positions"] if not op.get("confirmed", True)]
             if not pend:
@@ -518,9 +526,10 @@ def set_entry_price(st, arg):
         return
     op = st["positions"][-1]
     ref = op.get("signal_entry", op["entry"])
-    if abs(price - ref) > 15:
+    if abs(price - ref) > 5:
+        st["positions"].remove(op)
         notifier.send_notification(
-            f"Prezzo {p2(price)} troppo lontano dal segnale ({p2(ref)}, {abs(price - ref):.2f} di differenza): controlla e riscrivilo.")
+            f"Prezzo {p2(price)} lontano piu' di 5 punti dal segnale ({p2(ref)}): segnale considerato NON eseguito.")
         return
     was_pending = not op.get("confirmed", True)
     op["signal_entry"] = ref

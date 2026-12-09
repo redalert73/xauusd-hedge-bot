@@ -12,17 +12,19 @@ TIMEOUT = 10
 # Tastiera fissa in basso: ogni pulsante invia un comando al bot.
 BUTTONS = {
     "✅ Eseguito": "/eseguito",
+    "❌ Non eseguito": "/noneseguito",
     "📊 Stato": "/stato",
     "⏸ Pausa": "/pausa",
     "▶️ Riprendi": "/riprendi",
     "🏁 Fatto": "/fatto",
 }
 _KEYBOARD = {
-    "keyboard": [["✅ Eseguito", "📊 Stato"], ["⏸ Pausa", "▶️ Riprendi"], ["🏁 Fatto"]],
+    "keyboard": [["✅ Eseguito", "❌ Non eseguito"], ["📊 Stato", "⏸ Pausa"], ["▶️ Riprendi", "🏁 Fatto"]],
     "resize_keyboard": True,
     "is_persistent": True,
 }
-_INLINE_EXEC = {"inline_keyboard": [[{"text": "✅ Eseguito", "callback_data": "/eseguito"}]]}
+_INLINE_EXEC = {"inline_keyboard": [[{"text": "✅ Eseguito", "callback_data": "/eseguito"},
+                                     {"text": "❌ Non eseguito", "callback_data": "/noneseguito"}]]}
 
 
 def _creds():
