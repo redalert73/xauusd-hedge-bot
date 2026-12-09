@@ -32,6 +32,23 @@ TD_URL = "https://api.twelvedata.com/time_series"
 
 
 # ---------- stato ----------
+def op_was_late(op):
+    """True se /eseguito e' arrivato oltre LATE_EXEC_MIN minuti dalla chiusura della candela del segnale."""
+    try:
+        conf = pd.Timestamp(op["confirmed_at"])
+        end = core.candle_end_rome(pd.Timestamp(op["candle_start"]))
+        if conf.tzinfo is None:
+            conf = conf.tz_localize(config.TIMEZONE)
+        if end.tzinfo is None:
+            end = end.tz_localize(config.TIMEZONE)
+        return (conf - end).total_seconds() / 60 > LATE_EXEC_MIN
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+LATE_EXEC_MIN = 15
+
+
 def new_state(day):
     return {
         "schema": SCHEMA,
@@ -252,7 +269,12 @@ def manage_positions(st, df, now_rome):
                     target = core.daily_target(stats)
                     nxt = core.next_sl_usd(st["loss_today"], stats["pnl_usd"], target)
                     netto = core.target_mode() == "netto"
-                    if not target or nxt is None:
+                    late = op_was_late(op)
+                    if (not target or nxt is None) and late:
+                        st["await_saldo"] = True
+                        txt += ("ESECUZIONE IN RITARDO: non dichiaro l'obiettivo raggiunto. "
+                                "Scrivi /saldo <saldo reale di oggi> per confermarlo.")
+                    elif not target or nxt is None:
                         st["done_today"] = True      # obiettivo del giorno raggiunto: basta
                         if target:
                             txt += ("OBIETTIVO GIORNALIERO RAGGIUNTO: saldo di oggi " + core.fmt_usd(stats["pnl_usd"], True) + ". " if netto
@@ -291,8 +313,12 @@ def manage_positions(st, df, now_rome):
             extra = ""
             if (config.DAILY_LOSS_TARGET_USD and core.target_mode() == "netto"
                     and core.next_sl_usd(st.get("loss_today", 0.0), stats["pnl_usd"], core.daily_target(stats)) is None):
-                st["done_today"] = True
-                extra = f"\nOBIETTIVO GIORNALIERO RAGGIUNTO: saldo di oggi {core.fmt_usd(stats['pnl_usd'], True)}."
+                if op_was_late(op):
+                    st["await_saldo"] = True
+                    extra = "\nESECUZIONE IN RITARDO: obiettivo non dichiarato. Scrivi /saldo <saldo reale>."
+                else:
+                    st["done_today"] = True
+                    extra = f"\nOBIETTIVO GIORNALIERO RAGGIUNTO: saldo di oggi {core.fmt_usd(stats['pnl_usd'], True)}."
             notifier.send_notification(
                 f"CHIUSURA AUTOMATICA {config.FORCE_CLOSE:%H:%M}\n"
                 f"Segnale delle {label}: perdente chiuso a ~{p2(last_close)}: {core.fmt_usd(pnl, True)}. "
@@ -351,6 +377,10 @@ def maybe_new_signal(st, df, now_rome):
         return  # una posizione alla volta: aspetto l'esito di quella aperta
     if config.MAX_SIGNALS_PER_DAY and st["signals_today"] >= config.MAX_SIGNALS_PER_DAY:
         return
+    if st.get("await_saldo"):
+        return  # esecuzione in ritardo: nessun segnale finche' non scrivi /saldo
+    if st.get("signals_sent", 0) >= getattr(config, "MAX_SIGNALS_SENT_PER_DAY", 6):
+        return
 
     last_start = df.index[-1]
     end_rome = core.candle_end_rome(last_start)
@@ -384,6 +414,7 @@ def maybe_new_signal(st, df, now_rome):
 
     loser, mirror = core.levels(sig["price"], sig["loser"], sl_usd, slip_usd)
     st["signals_today"] += 1
+    st["signals_sent"] = st.get("signals_sent", 0) + 1
     prev_candle = st["last_signal_candle"]
     st["last_signal_candle"] = str(last_start)
     text = signal_message(sig, loser, mirror, end_rome, sl_usd, st.get("loss_today", 0.0), net_today, slip_usd).replace("{n}", str(st["signals_today"]))
@@ -434,6 +465,7 @@ def set_day_balance(st, arg):
     st["loss_today"] = max(0.0, -float(val))
     nxt = core.next_sl_usd(st["loss_today"], st["stats"]["pnl_usd"], core.daily_target(st["stats"]))
     st["done_today"] = nxt is None
+    st["await_saldo"] = False
     if nxt is None:
         tail = "Obiettivo raggiunto: nessun altro segnale oggi."
     else:
@@ -467,6 +499,7 @@ def handle_commands(st):
                 notifier.send_notification("Nessun segnale in attesa: niente da annullare.")
             for op in pend:
                 st["positions"].remove(op)
+                st["signals_today"] = max(0, st["signals_today"] - 1)
                 notifier.send_notification("Segnale annullato: non lo seguo e non conta nelle statistiche.")
         elif c in ("/eseguito", "/preso", "/ok"):
             pend = [op for op in st["positions"] if not op.get("confirmed", True)]
