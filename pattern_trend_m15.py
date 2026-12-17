@@ -1,0 +1,168 @@
+# ==========================================
+# TEST TREND H1 + PATTERN M15 (A: ritracciamento su EMA20 + engulfing; B: sweep di uno swing)
+# ==========================================
+# Regole fissate PRIMA dei dati (nessuna variante):
+#  - Trend H1: ultima candela H1 chiusa. LONG se chiusura > EMA50(H1) e EMA50 in salita (rispetto a 3 candele fa).
+#    SHORT speculare. Nessun trend chiaro = nessun segnale.
+#  - A (LONG): candela M15 con minimo <= EMA20(M15), chiusura > EMA20, engulfing rialzista
+#    (corpo che avvolge la candela rossa precedente). SHORT speculare.
+#  - B (LONG): candela M15 con minimo sotto l'ultimo swing low M15 confermato e chiusura sopra quello swing.
+#    Swing: minimo piu' basso delle 2 candele vicine, confermato dopo 2 candele. SHORT speculare.
+#  - Ingresso alla chiusura della candela M15 (ultima M5 della candela).
+#  - Direzione della strategia = trend H1. Perdente = direzione OPPOSTA (convenzione del bot).
+#    Geometria fissa del progetto: SL 2.000$ e TP 2.000$ misurati dall'ingresso.
+#    Osservazione secondaria (solo informativa, non entra nel verdetto): perdente nella stessa direzione.
+#  - Un evento al giorno per pattern. Scelta sul primo 60% dei trade, verifica sull'ultimo 40%.
+# PASSA se per A o per B la verifica ha quota SL > 47,6% con p < 0,025 (una coda, due pattern) e n >= 30.
+
+import math
+
+import numpy as np
+import pandas as pd
+
+import config
+import backtest_hedge as bh
+from regime_intraday import fetch_history
+
+PAGES = 60
+SL_USD = 2000.0
+TP_USD = 2000.0
+P0 = 0.476
+TRAIN_FRAC = 0.6
+ALPHA = 0.025            # 0,05 diviso due pattern
+MIN_N = 30
+
+
+def one_sided_vs(k, n, p0=P0):
+    z = (k / n - p0) / math.sqrt(p0 * (1 - p0) / n)
+    return 0.5 * math.erfc(z / math.sqrt(2))
+
+
+def wilson(k, n, z=1.96):
+    p = k / n
+    den = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / den
+    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / den
+    return c - h, c + h
+
+
+def trend_h1_on_m15(df, m15_index):
+    """Trend H1 per ogni candela M15: usa solo l'ultima candela H1 GIA' CHIUSA (nessun lookahead)."""
+    h1 = df.resample("1h", label="left", closed="left").agg({"close": "last"}).dropna()
+    ema50 = h1["close"].ewm(span=50, adjust=False).mean()
+    slope_up = ema50 > ema50.shift(3)
+    slope_dn = ema50 < ema50.shift(3)
+    trend_h1 = np.where((h1["close"] > ema50) & slope_up, 1,
+                        np.where((h1["close"] < ema50) & slope_dn, -1, 0))
+    h1_end = (h1.index + pd.Timedelta(hours=1)).values
+    pos = np.searchsorted(h1_end, m15_index.values, side="right") - 1
+    out = np.zeros(len(m15_index), dtype=int)
+    ok = pos >= 0
+    out[ok] = trend_h1[pos[ok]]
+    return out
+
+
+def m15_swings(m15):
+    """Ultimo swing high e low CONFERMATI entro ogni candela M15 (nessun lookahead)."""
+    h, l = m15["high"].to_numpy(), m15["low"].to_numpy()
+    n = len(h)
+    last_sh = np.full(n, np.nan)
+    last_sl = np.full(n, np.nan)
+    cur_sh = cur_sl = np.nan
+    for j in range(4, n):
+        k = j - 2
+        if h[k] > max(h[k - 2], h[k - 1], h[k + 1], h[k + 2]):
+            cur_sh = h[k]
+        if l[k] < min(l[k - 2], l[k - 1], l[k + 1], l[k + 2]):
+            cur_sl = l[k]
+        last_sh[j] = cur_sh
+        last_sl[j] = cur_sl
+    return last_sh, last_sl
+
+
+def events(df, m15):
+    """Eventi per pattern: array booleani LONG e SHORT su M15, per A e per B."""
+    o, h, l, c = m15["open"], m15["high"], m15["low"], m15["close"]
+    ema20 = c.ewm(span=20, adjust=False).mean().to_numpy()
+    trend = trend_h1_on_m15(df, m15.index)
+    oa, ha, la, ca = o.to_numpy(), h.to_numpy(), l.to_numpy(), c.to_numpy()
+    n = len(ca)
+    bull_eng = np.zeros(n, bool)
+    bear_eng = np.zeros(n, bool)
+    for j in range(1, n):
+        pc, po = ca[j - 1], oa[j - 1]
+        bull_eng[j] = (pc < po) and (ca[j] > oa[j]) and (oa[j] <= pc) and (ca[j] >= po)
+        bear_eng[j] = (pc > po) and (ca[j] < oa[j]) and (oa[j] >= pc) and (ca[j] <= po)
+    a_long = (trend == 1) & (la <= ema20) & (ca > ema20) & bull_eng
+    a_short = (trend == -1) & (ha >= ema20) & (ca < ema20) & bear_eng
+    last_sh, last_sl = m15_swings(m15)
+    b_long = np.zeros(n, bool)
+    b_short = np.zeros(n, bool)
+    for j in range(5, n):
+        if trend[j] == 1 and not np.isnan(last_sl[j - 1]):
+            b_long[j] = la[j] < last_sl[j - 1] and ca[j] > last_sl[j - 1]
+        if trend[j] == -1 and not np.isnan(last_sh[j - 1]):
+            b_short[j] = ha[j] > last_sh[j - 1] and ca[j] < last_sh[j - 1]
+    return {"A": (a_long, a_short), "B": (b_long, b_short)}
+
+
+def analyze(df):
+    config.TP_USD = TP_USD
+    config.TP_POINTS = TP_USD / config.USD_PER_POINT
+    ctx = bh.Ctx(df)
+    m15 = df.resample("15min", label="left", closed="left").agg(
+        {"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+    ev = events(df, m15)
+    idx = df.index.values
+    rome_day = df.index.tz_localize("UTC").tz_convert(config.TIMEZONE).date
+
+    out, verdict_ok = [], False
+    for name, (lg, sh) in ev.items():
+        rows, seen = [], set()
+        for j in np.flatnonzero(lg | sh):
+            t_entry = m15.index[j] + pd.Timedelta(minutes=10)     # ultima M5 della candela M15
+            i = int(np.searchsorted(idx, np.datetime64(t_entry)))
+            if i >= len(idx) or idx[i] != np.datetime64(t_entry) or not ctx.signal_ok(i):
+                continue
+            d = rome_day[i]
+            if d in seen:
+                continue
+            strat = "BUY" if lg[j] else "SELL"
+            loser = "SELL" if strat == "BUY" else "BUY"       # convenzione del bot: perdente opposto
+            t1 = bh.run_trade(ctx, i, loser, ctx.c[i], SL_USD, config.SLIPPAGE_MAX_USD)
+            if t1 is None or t1["result"] not in ("SL", "TP"):
+                continue
+            t2 = bh.run_trade(ctx, i, strat, ctx.c[i], SL_USD, config.SLIPPAGE_MAX_USD)
+            same_sl = t2 is not None and t2["result"] == "SL"
+            seen.add(d)
+            rows.append((pd.Timestamp(d), t1["result"] == "SL", same_sl))
+        tr = pd.DataFrame(rows, columns=["date", "sl", "sl_same"]).sort_values("date")
+        if tr.empty:
+            out.append(f"Pattern {name}: nessun evento risolto.")
+            continue
+        out.append(f"Pattern {name}: eventi {len(tr)} | SL prima del TP (perdente opposto) {tr['sl'].mean():.1%} "
+                   f"| info: perdente stessa direzione {tr['sl_same'].mean():.1%}")
+        cut = int(len(tr) * TRAIN_FRAC)
+        for label, part in (("SCELTA", tr.iloc[:cut]), ("VERIFICA", tr.iloc[cut:])):
+            n = len(part)
+            if n < MIN_N:
+                out.append(f"  {label}: campioni insufficienti (n={n})")
+                continue
+            k = int(part["sl"].sum())
+            lo, hi = wilson(k, n)
+            p = one_sided_vs(k, n)
+            out.append(f"  {label}: SL {k / n:.1%} (n={n}, IC95 {lo:.1%}-{hi:.1%}) | p vs 47,6% = {p:.4f}")
+            if label == "VERIFICA" and k / n > P0 and p < ALPHA:
+                verdict_ok = True
+    out.append(f"VERDETTO: {'PASSA' if verdict_ok else 'NON PASSA'}")
+    return "\n".join(out)
+
+
+def main():
+    df = fetch_history(PAGES)
+    print(f"Dati M5: {len(df)} candele dal {df.index[0]} al {df.index[-1]} (UTC)")
+    print(analyze(df))
+
+
+if __name__ == "__main__":
+    main()
