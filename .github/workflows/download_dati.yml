@@ -1,0 +1,20 @@
+name: download_dati
+
+on:
+  workflow_dispatch:
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pandas requests yfinance
+      - name: Scarica dati gratuiti
+        run: python download_dati.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dati_gratuiti
+          path: data/
