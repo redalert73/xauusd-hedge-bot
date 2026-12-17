@@ -1,0 +1,24 @@
+name: pattern_trend_m15
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Test trend H1 + pattern M15
+        env:
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+        run: |
+          set -o pipefail
+          python pattern_trend_m15.py 2>&1 | tee pattern_trend_m15_report.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pattern_trend_m15_report
+          path: pattern_trend_m15_report.txt
