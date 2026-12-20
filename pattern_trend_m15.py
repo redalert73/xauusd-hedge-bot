@@ -14,6 +14,14 @@
 #    Osservazione secondaria (solo informativa, non entra nel verdetto): perdente nella stessa direzione.
 #  - Un evento al giorno per pattern. Scelta sul primo 60% dei trade, verifica sull'ultimo 40%.
 # PASSA se per A o per B la verifica ha quota SL > 47,6% con p < 0,025 (una coda, due pattern) e n >= 30.
+#
+# VERSIONE 2 (correzione dopo v1, da dichiarare nel confronto):
+#  - Ingresso come nel bot: all'apertura della M5 successiva al segnale (5 minuti dopo).
+#    Se il prezzo si e' gia' mosso piu' di ENTRY_TOL dal close del segnale, il segnale non entra
+#    (equivale a /noneseguito e non conta tra i segnali del giorno).
+#  - Spread di prova SPREAD_USD per lato, sfavorevole all'ingresso (da validare con il broker).
+#  - Filtro notizie NON applicato: il calendario Forex Factory del bot e' solo settimanale, non storico.
+#    Il test quindi NON replica il blocco notizie del bot (vedi riga di output).
 
 import math
 
@@ -31,6 +39,8 @@ P0 = 0.476
 TRAIN_FRAC = 0.6
 ALPHA = 0.025            # 0,05 diviso due pattern
 MIN_N = 30
+SPREAD_USD = 0.30        # spread di prova, per lato (da validare con il broker)
+ENTRY_TOL = 2.0          # tolleranza prezzo: come la soglia di 2 punti del bot
 
 
 def one_sided_vs(k, n, p0=P0):
@@ -117,22 +127,30 @@ def analyze(df):
     rome_day = df.index.tz_localize("UTC").tz_convert(config.TIMEZONE).date
 
     out, verdict_ok = [], False
+    out.append(f"Versione 2 | ingresso all'apertura della M5 successiva, tolleranza {ENTRY_TOL}, "
+               f"spread {SPREAD_USD}/lato | filtro notizie NON applicato (calendario storico assente)")
     for name, (lg, sh) in ev.items():
         rows, seen = [], set()
         for j in np.flatnonzero(lg | sh):
             t_entry = m15.index[j] + pd.Timedelta(minutes=10)     # ultima M5 della candela M15
             i = int(np.searchsorted(idx, np.datetime64(t_entry)))
-            if i >= len(idx) or idx[i] != np.datetime64(t_entry) or not ctx.signal_ok(i):
+            if i + 1 >= len(idx) or idx[i] != np.datetime64(t_entry) or not ctx.signal_ok(i):
+                continue
+            p_in = ctx.o[i + 1]                                  # apertura 5 minuti dopo il segnale
+            if abs(p_in - ctx.c[i]) > ENTRY_TOL:                 # prezzo scappato: non eseguito
                 continue
             d = rome_day[i]
             if d in seen:
                 continue
             strat = "BUY" if lg[j] else "SELL"
             loser = "SELL" if strat == "BUY" else "BUY"       # convenzione del bot: perdente opposto
-            t1 = bh.run_trade(ctx, i, loser, ctx.c[i], SL_USD, config.SLIPPAGE_MAX_USD)
+            # spread sfavorevole: SELL entra sul bid (-spread/2), BUY sull'ask (+spread/2)
+            e_loser = p_in - SPREAD_USD / 2 if loser == "SELL" else p_in + SPREAD_USD / 2
+            e_strat = p_in - SPREAD_USD / 2 if strat == "SELL" else p_in + SPREAD_USD / 2
+            t1 = bh.run_trade(ctx, i, loser, e_loser, SL_USD, config.SLIPPAGE_MAX_USD)
             if t1 is None or t1["result"] not in ("SL", "TP"):
                 continue
-            t2 = bh.run_trade(ctx, i, strat, ctx.c[i], SL_USD, config.SLIPPAGE_MAX_USD)
+            t2 = bh.run_trade(ctx, i, strat, e_strat, SL_USD, config.SLIPPAGE_MAX_USD)
             same_sl = t2 is not None and t2["result"] == "SL"
             seen.add(d)
             rows.append((pd.Timestamp(d), t1["result"] == "SL", same_sl))
