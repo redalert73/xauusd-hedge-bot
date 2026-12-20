@@ -32,7 +32,7 @@ RELEASES = {
     46: "PPI",
     54: "PCE",
     53: "GDP",
-    32: "Retail Sales",
+    9: "Retail Sales",
 }
 MONTHS = ("January|February|March|April|May|June|July|August|September|October|November|December")
 status = []
@@ -74,7 +74,7 @@ def fred_releases(key):
                     n += 1
             status.append(f"OK      FRED {rid} '{nome}' (atteso {atteso}): {n} date")
         except Exception as e:
-            status.append(f"ERRORE  FRED {rid} ({atteso}): {type(e).__name__} {str(e)[:150]}")
+            status.append(f"ERRORE  FRED {rid} ({atteso}): {type(e).__name__} (dettagli nascosti: possono contenere la chiave)")
     return rows
 
 
