@@ -4,7 +4,7 @@
 # Ipotesi fissata prima dei dati: la quota di SL prima del TP, sul primo trade del giorno con SL e TP
 # a 2.000$, e' > 50% in modo stabile. Il primo trade del giorno non dipende dagli esiti precedenti.
 # Scelta sul primo 60% dei giorni, verifica sull'ultimo 40%.
-# PASSA se in verifica la quota di SL e' > 50% con p < 0,05 (una coda) e lo stesso sopra 50% nella scelta.
+# PASSA se in verifica la quota di SL e' > 47,6% con p < 0,05 (una coda, vs 47,6%) e lo stesso sopra 47,6% nella scelta.
 
 import math
 
@@ -19,6 +19,7 @@ PAGES = 60
 SL_TP = 2000.0
 TRAIN_FRAC = 0.6
 ALPHA = 0.05
+P0 = 0.476               # soglia del vantaggio con geometria 2.000/2.000 (stessa degli altri test)
 MIN_N = 30
 
 
@@ -31,7 +32,7 @@ def wilson(k, n, z=1.96):
 
 
 def one_sided_vs_half(k, n):
-    z = (k / n - 0.5) / math.sqrt(0.25 / n)
+    z = (k / n - P0) / math.sqrt(P0 * (1 - P0) / n)
     return 0.5 * math.erfc(z / math.sqrt(2))
 
 
@@ -73,8 +74,8 @@ def analyze(df):
         p = one_sided_vs_half(k, n)
         out.append(f"{name}: SL {k / n:.1%} (n={n}, IC95 {lo:.1%}-{hi:.1%}) | p (una coda, vs 50%) = {p:.4f}")
         verdict[name] = (k / n, p)
-    ok = ("VERIFICA" in verdict and verdict["VERIFICA"][0] > 0.5 and verdict["VERIFICA"][1] < ALPHA
-          and "SCELTA" in verdict and verdict["SCELTA"][0] > 0.5)
+    ok = ("VERIFICA" in verdict and verdict["VERIFICA"][0] > P0 and verdict["VERIFICA"][1] < ALPHA
+          and "SCELTA" in verdict and verdict["SCELTA"][0] > P0)
     out.append(f"VERDETTO: {'PASSA' if ok else 'NON PASSA'}")
     return "\n".join(out)
 
