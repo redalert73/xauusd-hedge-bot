@@ -49,13 +49,19 @@ def fred(series):
         fail(name, e)
 
 
-def stooq():
-    name = "stooq_xauusd_daily.csv"
+def cftc_corrente():
+    """Rapporto COT corrente (settimanale, legacy futures only): righe dell'oro COMEX, testo grezzo."""
+    name = "cftc_cot_gold_corrente.txt"
     try:
-        r = requests.get("https://stooq.com/q/d/l/?s=xauusd&i=d", timeout=TIMEOUT)
+        r = requests.get("https://www.cftc.gov/dea/newcot/deafut.txt", timeout=TIMEOUT)
         r.raise_for_status()
-        df = pd.read_csv(io.StringIO(r.text), parse_dates=["Date"]).set_index("Date")
-        save(df, name)
+        righe = [l for l in r.text.splitlines() if "GOLD - COMMODITY EXCHANGE" in l.upper()]
+        if not righe:
+            raise ValueError("nessuna riga oro trovata")
+        os.makedirs(OUT, exist_ok=True)
+        with open(os.path.join(OUT, name), "w", encoding="utf-8") as f:
+            f.write("\n".join(righe) + "\n")
+        status.append(f"OK      {name}: {len(righe)} righe (formato CFTC, senza intestazione)")
     except Exception as e:
         fail(name, e)
 
@@ -104,11 +110,13 @@ def main():
     for s in ("DFII10", "DGS10", "T10YIE", "DTWEXBGS"):
         fred(s)
 
-    # Spot XAU/USD giornaliero (Stooq)
-    stooq()
+    # Spot XAU/USD (Yahoo)
+    yahoo("XAUUSD=X", "1d", "max", "yahoo_xauusd_spot_daily.csv")
+    yahoo("XAUUSD=X", "1h", "730d", "yahoo_xauusd_spot_1h.csv")
 
     # COT: posizioni dei trader sui futures oro, ultimi anni
     cftc_gold(range(2018, now.year + 1))
+    cftc_corrente()
 
     os.makedirs(OUT, exist_ok=True)
     with open(os.path.join(OUT, "LEGGIMI.txt"), "w", encoding="utf-8") as f:
