@@ -4,7 +4,7 @@
 # Fonti gratuite:
 #  - FRED API (chiave gratuita nel secret FRED_API_KEY): date di pubblicazione di CPI, NFP, PPI, PCE, GDP, Retail Sales.
 #    Orario assunto: 08:30 ora di New York (convertito in UTC con l'ora legale).
-#  - Federal Reserve: date delle riunioni FOMC, decisione assunta alle 14:00 ora di New York.
+#  - FOMC: NON incluso. Le date vanno fornite a mano (decisione alle 14:00 New York).
 # Limiti noti:
 #  - Gli orari sono quelli standard di pubblicazione, non l'orario reale registrato.
 #  - Gli ID FRED dei rilasci vengono verificati a runtime: il nome reale e' scritto in LEGGIMI.txt.
@@ -12,7 +12,6 @@
 
 import io
 import os
-import re
 import datetime as dt
 from zoneinfo import ZoneInfo
 
@@ -79,43 +78,6 @@ def fred_releases(key):
     return rows
 
 
-def fomc_dates():
-    """Date delle riunioni FOMC dalla pagina ufficiale. Controllo: 8 riunioni per anno."""
-    rows = []
-    try:
-        r = requests.get("https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
-                         headers=UA, timeout=TIMEOUT)
-        r.raise_for_status()
-        txt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", r.text))
-        for y in range(START.year, END.year + 1):
-            m = re.search(rf"{y} FOMC Meetings(.*?)(?=\d{{4}} FOMC Meetings|$)", txt)
-            if not m:
-                status.append(f"ERRORE  FOMC {y}: sezione non trovata")
-                continue
-            trovate = set()
-            for mon, d1, d2 in re.findall(rf"({MONTHS})\s+(\d{{1,2}})(?:\s*-\s*(\d{{1,2}}))?", m.group(1)):
-                fine = int(d2 or d1)
-                trovate.add((mon, fine))
-            date_ok = []
-            for mon, giorno in sorted(trovate, key=lambda x: (MONTHS.split("|").index(x[0]), x[1])):
-                try:
-                    d = dt.datetime.strptime(f"{mon} {giorno} {y}", "%B %d %Y").date()
-                except ValueError:
-                    continue
-                date_ok.append(d)
-            if len(date_ok) != 8:
-                status.append(f"ATTENZIONE FOMC {y}: trovate {len(date_ok)} date (attese 8): "
-                              + ", ".join(d.isoformat() for d in date_ok))
-            for d in date_ok:
-                rows.append({"utc_time": to_utc(d, 14, 0).isoformat(), "date_ny": d.isoformat(),
-                             "time_ny": "14:00", "event": "FOMC decisione tassi", "label_atteso": "FOMC",
-                             "impact": "High", "source": "federalreserve.gov"})
-            status.append(f"OK      FOMC {y}: {len(date_ok)} riunioni")
-    except Exception as e:
-        status.append(f"ERRORE  FOMC: {type(e).__name__} {str(e)[:150]}")
-    return rows
-
-
 def main():
     now = dt.date.today()
     rows = []
@@ -124,7 +86,7 @@ def main():
         rows += fred_releases(key)
     else:
         status.append("ERRORE  FRED: secret FRED_API_KEY mancante (crealo gratis su fred.stlouisfed.org)")
-    rows += fomc_dates()
+    status.append("INFO    FOMC: non incluso (scraping Fed non affidabile; date da fornire a mano)")
 
     os.makedirs(OUT, exist_ok=True)
     if rows:
