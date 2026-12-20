@@ -20,10 +20,14 @@
 #    Se il prezzo si e' gia' mosso piu' di ENTRY_TOL dal close del segnale, il segnale non entra
 #    (equivale a /noneseguito e non conta tra i segnali del giorno).
 #  - Spread di prova SPREAD_USD per lato, sfavorevole all'ingresso (da validare con il broker).
-#  - Filtro notizie NON applicato: il calendario Forex Factory del bot e' solo settimanale, non storico.
-#    Il test quindi NON replica il blocco notizie del bot (vedi riga di output).
+#  - Filtro notizie APPLICATO: nessun segnale da 60 minuti prima a 30 minuti dopo ogni notizia USA ad alto impatto.
+#    Notizie: calendario_news_usa_high.csv (FRED, rilasci) + decisioni FOMC (14:00 New York) in FOMC_DECISIONS.
+#    Gli orari dei rilasci FRED sono standard (08:30 NY), non quelli reali registrati.
 
+import datetime as dt
 import math
+import os
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -41,6 +45,36 @@ ALPHA = 0.025            # 0,05 diviso due pattern
 MIN_N = 30
 SPREAD_USD = 0.30        # spread di prova, per lato (da validare con il broker)
 ENTRY_TOL = 2.0          # tolleranza prezzo: come la soglia di 2 punti del bot
+NEWS_CSV = "calendario_news_usa_high.csv"   # prodotto da news_download.py
+NEWS_BEFORE = pd.Timedelta(minutes=60)
+NEWS_AFTER = pd.Timedelta(minutes=30)
+NY = ZoneInfo("America/New_York")
+# Decisioni FOMC (ore 14:00 New York). Date da fonte Fed, 2023 da verificare sul sito.
+FOMC_DECISIONS = [
+    "2023-02-01", "2023-03-22", "2023-05-03", "2023-06-14", "2023-07-26", "2023-09-20", "2023-11-01", "2023-12-13",
+    "2024-01-31", "2024-03-20", "2024-05-01", "2024-06-12", "2024-07-31", "2024-09-18", "2024-11-07", "2024-12-18",
+    "2025-01-29", "2025-03-19", "2025-05-07", "2025-06-18", "2025-07-30", "2025-09-17", "2025-10-29", "2025-12-10",
+    "2026-01-28", "2026-03-18", "2026-04-29", "2026-06-17", "2026-07-29", "2026-09-16", "2026-10-28", "2026-12-09",
+]
+
+
+def news_times():
+    """Istanti UTC (senza fuso) di tutte le notizie: calendario FRED + FOMC."""
+    if not os.path.exists(NEWS_CSV):
+        raise FileNotFoundError(f"Manca {NEWS_CSV}: senza calendario il test non puo' girare")
+    csv = pd.read_csv(NEWS_CSV)
+    ts = list(pd.to_datetime(csv["utc_time"], utc=True).dt.tz_convert(None))
+    for d in FOMC_DECISIONS:
+        local = dt.datetime.fromisoformat(d).replace(hour=14, tzinfo=NY)
+        ts.append(pd.Timestamp(local.astimezone(dt.timezone.utc).replace(tzinfo=None)))
+    return np.array(sorted(ts), dtype="datetime64[ns]")
+
+
+def news_blocked(news, t):
+    """Blocco come nel bot: nessun segnale da NEWS_BEFORE prima a NEWS_AFTER dopo la notizia."""
+    t = np.datetime64(t)
+    k = np.searchsorted(news, t - np.timedelta64(int(NEWS_AFTER.total_seconds()), "s"), side="left")
+    return k < len(news) and news[k] <= t + np.timedelta64(int(NEWS_BEFORE.total_seconds()), "s")
 
 
 def one_sided_vs(k, n, p0=P0):
@@ -127,14 +161,19 @@ def analyze(df):
     rome_day = df.index.tz_localize("UTC").tz_convert(config.TIMEZONE).date
 
     out, verdict_ok = [], False
-    out.append(f"Versione 2 | ingresso all'apertura della M5 successiva, tolleranza {ENTRY_TOL}, "
-               f"spread {SPREAD_USD}/lato | filtro notizie NON applicato (calendario storico assente)")
+    news = news_times()
+    out.append(f"Versione 3 | ingresso all'apertura della M5 successiva, tolleranza {ENTRY_TOL}, "
+               f"spread {SPREAD_USD}/lato | notizie: {len(news)} eventi, blocco -{NEWS_BEFORE} / +{NEWS_AFTER}")
     for name, (lg, sh) in ev.items():
         rows, seen = [], set()
+        bloccati = 0
         for j in np.flatnonzero(lg | sh):
             t_entry = m15.index[j] + pd.Timedelta(minutes=10)     # ultima M5 della candela M15
             i = int(np.searchsorted(idx, np.datetime64(t_entry)))
             if i + 1 >= len(idx) or idx[i] != np.datetime64(t_entry) or not ctx.signal_ok(i):
+                continue
+            if news_blocked(news, idx[i]):                        # notizia vicina: il bot non invia
+                bloccati += 1
                 continue
             p_in = ctx.o[i + 1]                                  # apertura 5 minuti dopo il segnale
             if abs(p_in - ctx.c[i]) > ENTRY_TOL:                 # prezzo scappato: non eseguito
@@ -158,6 +197,7 @@ def analyze(df):
         if tr.empty:
             out.append(f"Pattern {name}: nessun evento risolto.")
             continue
+        out.append(f"Pattern {name}: segnali bloccati da notizie {bloccati}")
         out.append(f"Pattern {name}: eventi {len(tr)} | SL prima del TP (perdente opposto) {tr['sl'].mean():.1%} "
                    f"| info: perdente stessa direzione {tr['sl_same'].mean():.1%}")
         cut = int(len(tr) * TRAIN_FRAC)
