@@ -1,0 +1,31 @@
+name: livelli_test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Ripristina dati M5 gia' scaricati
+        uses: actions/cache@v4
+        with:
+          path: m5_cache.csv
+          key: m5-${{ github.run_id }}
+          restore-keys: |
+            m5-
+      - name: Test filtro livelli chiave
+        env:
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+        run: |
+          set -o pipefail
+          python livelli_test.py 2>&1 | tee livelli_test_report.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: livelli_test_report
+          path: livelli_test_report.txt
