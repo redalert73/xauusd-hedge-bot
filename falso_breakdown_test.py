@@ -11,7 +11,7 @@
 #  - Ingresso: limit a RL, valido per le 12 candele M5 dopo la chiusura del trigger. Se non riempito, nessun trade.
 #  - SL 2.000$ e TP 2.000$ fissi (geometria del bot). Un trade al giorno: il primo riempito.
 #  - Verdetto: come livelli_test (verifica sopra 47,6%, p < 0,05, n >= 30).
-#  - Informativo, non nel verdetto: stessa operazione con filtro H4 (EMA50 H4 in salita e close sopra).
+#  - Informativo, non nel verdetto: stessa operazione con filtro H1 (EMA50 H1 in salita e close sopra).
 # Limiti: ingresso e TP/SL valutati dalla candela successiva al riempimento (come negli altri test);
 #  l'impulso e' misurato come escursione massimo-minimo, non come corsa direzionale.
 
@@ -168,9 +168,9 @@ def setup_at(k, H, L, C, A):
     return None
 
 
-def h4_bull(t, m4, e4):
-    """Filtro informativo: ultima candela H4 chiusa con close sopra EMA50 e EMA50 in salita."""
-    pos = np.searchsorted(m4.index.values, np.datetime64(t - pd.Timedelta(hours=4)), side="right") - 1
+def h1_bull(t, m4, e4):
+    """Filtro informativo: ultima candela H1 chiusa con close sopra EMA50 e EMA50 in salita."""
+    pos = np.searchsorted(m4.index.values, np.datetime64(t - pd.Timedelta(hours=1)), side="right") - 1
     if pos < 3:
         return False
     return m4["close"].iloc[pos] > e4[pos] and e4[pos] > e4[pos - 3]
@@ -186,7 +186,7 @@ def trades(ctx, df, m15, A, m4, e4, use_h4):
         RL = setup_at(k, H, L, C, A)
         if RL is None:
             continue
-        if use_h4 and not h4_bull(t15[k], m4, e4):
+        if use_h4 and not h1_bull(t15[k], m4, e4):
             continue
         close15 = t15[k] + pd.Timedelta(minutes=15)
         p = int(np.searchsorted(idx5, np.datetime64(close15)))
@@ -212,12 +212,12 @@ def main():
     ctx = bh.Ctx(df)
     m15 = resample(df, "15min")
     A = atr(m15).to_numpy()
-    m4 = resample(df, "4h")
+    m4 = resample(df, "1h")
     e4 = m4["close"].ewm(span=50, adjust=False).mean().to_numpy()
     base = trades(ctx, df, m15, A, m4, e4, False)
     filt = trades(ctx, df, m15, A, m4, e4, True)
     txt_b, res_b = summarize("FALSO BREAKDOWN", base)
-    txt_f, _ = summarize("FALSO BREAKDOWN + H4 (informativo)", filt)
+    txt_f, _ = summarize("FALSO BREAKDOWN + H1 (informativo)", filt)
     print(f"Dati M5: {len(df)} candele dal {df.index[0]} al {df.index[-1]} (UTC)")
     print(txt_b)
     print(txt_f)
