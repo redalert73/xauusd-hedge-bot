@@ -27,14 +27,16 @@
 import datetime as dt
 import math
 import os
+import sys
+import time
 from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
+import requests
 
 import config
 import backtest_hedge as bh
-from regime_intraday import fetch_history
 
 PAGES = 60
 SL_USD = 2000.0
@@ -216,8 +218,56 @@ def analyze(df):
     return "\n".join(out)
 
 
+CACHE = "m5_cache.csv"   # dati M5 gia' scaricati: riusati dalle run successive (cache di GitHub Actions)
+
+
+def fetch_cached(pages):
+    """Scarica solo le candele nuove rispetto al cache. Senza cache: fino a `pages` pagine (circa 65 minuti)."""
+    key = os.getenv("TWELVE_DATA_API_KEY")
+    if not key:
+        sys.exit("TWELVE_DATA_API_KEY mancante.")
+    cache = pd.read_csv(CACHE, index_col=0, parse_dates=True) if os.path.exists(CACHE) else None
+    frames, end, reached = [], None, False
+    for k in range(pages):
+        params = {"symbol": config.SYMBOL, "interval": config.TIMEFRAME, "outputsize": 5000,
+                  "timezone": "UTC", "apikey": key}
+        if end:
+            params["end_date"] = end
+        data = {}
+        for attempt in range(3):
+            data = requests.get(bh.TD_URL, params=params, timeout=30).json()
+            if "values" in data:
+                break
+            print(f"Pagina {k + 1} tentativo {attempt + 1}: {str(data.get('message'))[:120]}")
+            time.sleep(65)
+        if "values" not in data:
+            print(f"Interrompo il download alla pagina {k + 1}.")
+            break
+        part = pd.DataFrame(data["values"])
+        part["datetime"] = pd.to_datetime(part["datetime"])
+        frames.append(part)
+        print(f"Pagina {k + 1}: {len(part)} candele fino a {part['datetime'].min()}")
+        if cache is not None and part["datetime"].min() <= cache.index.max():
+            reached = True           # le candele nuove arrivano fino a quelle gia' in cache
+            break
+        end = (part["datetime"].min() - pd.Timedelta(seconds=1)).strftime("%Y-%m-%d %H:%M:%S")
+        time.sleep(65)
+    if not frames:
+        sys.exit("Nessun dato scaricato.")
+    new = bh.clean(pd.concat(frames))
+    if cache is not None and reached:
+        df = pd.concat([cache, new])
+        df = df[~df.index.duplicated(keep="last")].sort_index()
+        print(f"Cache: {len(cache)} candele, nuove {len(new)}, totale {len(df)}")
+    else:
+        df = new
+        print("Cache assente o non collegabile: uso solo i dati scaricati.")
+    df.to_csv(CACHE)
+    return df
+
+
 def main():
-    df = fetch_history(PAGES)
+    df = fetch_cached(PAGES)
     print(f"Dati M5: {len(df)} candele dal {df.index[0]} al {df.index[-1]} (UTC)")
     print(analyze(df))
 
