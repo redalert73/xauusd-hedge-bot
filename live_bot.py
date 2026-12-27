@@ -186,7 +186,7 @@ def signal_message(sig, loser, mirror, when_rome, sl_usd=None, loss_today=0.0, n
         + f"Chiusura automatica: {config.FORCE_CLOSE:%H:%M} | Segnale n. {{n}} di oggi"
         + ("\nPosizione unica: non ne apro altre finche' non ti scrivo l'esito." if config.SINGLE_POSITION else "")
         + (f"\nSe lo apri, premi Eseguito (o scrivi /eseguito) entro {config.CONFIRM_TIMEOUT_MIN} minuti: solo allora lo seguo." if config.REQUIRE_CONFIRMATION else "")
-        + (f"\nEntra solo se il prezzo e' ancora entro 2 punti dal segnale: altrimenti premi Non eseguito." if config.REQUIRE_CONFIRMATION else "")
+        + (f"\nEntra solo se il prezzo e' ancora entro 3 punti dal segnale: altrimenti premi Non eseguito." if config.REQUIRE_CONFIRMATION else "")
         + ("\nDOPO L'APERTURA scrivi /prezzo <prezzo reale>, es. /prezzo 4402.15: ricalcolo SL e TP esatti." if config.REQUIRE_CONFIRMATION else "")
     )
 

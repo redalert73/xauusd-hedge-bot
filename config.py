@@ -4,7 +4,7 @@
 # Schema operativo: ogni segnale apre una posizione sul broker "PERDENTE"
 # e una speculare (direzione opposta) sul broker "SPECULARE".
 #
-#   Broker PERDENTE : l'obiettivo e' che tocchi lo SL (-2.200$).
+#   Broker PERDENTE : l'obiettivo e' che tocchi lo SL (-2.000$).
 #                     Il TP (+2.000$) e' l'esito da evitare.
 #   Broker SPECULARE: conto reale, direzione opposta, lotti = MIRROR_LOT_RATIO x perdente.
 #
@@ -33,8 +33,8 @@ MIRROR_LOT_RATIO = MIRROR_LOT / LOT_SIZE  # ~0.106: usato per i P&L in dollari
 
 # --- Obiettivo giornaliero in dollari (broker PERDENTE) ---
 # Perdita cumulata minima del giorno (somma degli SL toccati). 0 = spento (vale solo "almeno uno SL da SL_USD").
-# Con 2.500$ un solo SL da 2.200$ non basta: dopo il primo SL il bot manda un segnale di COMPLETAMENTO
-# con SL = quanto manca (minimo MIN_COMPLETION_SL_USD). Si ferma quando la somma degli SL arriva a questo valore.
+# Con 2.000$ di obiettivo un solo SL da 2.000$ basta. Dopo un TP l'obiettivo sale a 2.200$: se il primo SL non
+# chiude la giornata, il bot manda un segnale di COMPLETAMENTO con SL = quanto manca (minimo MIN_COMPLETION_SL_USD).
 DAILY_LOSS_TARGET_USD = 2000.0
 DAILY_LOSS_TARGET_MULTI_USD = 2200.0   # obiettivo se il giorno non si chiude con un solo trade (es. dopo un TP)
 # "netto": l'obiettivo e' il SALDO del giorno, TP compresi. Dopo un TP da +2.000 il segnale successivo ha SL 4.000,
@@ -86,8 +86,8 @@ MORNING_PING_MIN = 5           # messaggio "bot attivo" 5 minuti prima dell'iniz
 STOP_AFTER_EXECUTION = False  # True: dopo il primo segnale eseguito niente altro per quel giorno.
 #   False = "riprova dopo un TP": dopo un TP (o chiusura senza esito) puo' arrivare un nuovo segnale; dopo lo SL si ferma.
 #   Per i numeri aggiornati vedi il report di backtest_hedge.py (non tarare su un singolo risultato).
-# Preset (validi solo con SINGLE_POSITION = False) (BASE_RELAX_LEVEL / TARGET / MAX / GAP):
-#   qualita' prima  : 0 /  4 /  8 / 20   <- attuale: pochi segnali, i migliori per primi
+# Preset (solo con SINGLE_POSITION = False; con posizione unica valgono i valori sopra) (BASE_RELAX_LEVEL / TARGET / MAX / GAP):
+#   qualita' prima  : 0 /  4 /  8 / 20   <- pochi segnali, i migliori per primi
 #   piu' tentativi  : 1 /  8 / 20 / 10   (~10 segnali/giorno, ~10 posizioni aperte insieme)
 #   massimo         : 1 / 12 / 30 /  5   (~15 segnali/giorno: poco in piu' sui giorni con SL)
 BASE_RELAX_LEVEL = 1          # livello sempre attivo: 0 = solo selettivo, 1 = + esteso. Il livello 2 (quota) solo se sei in ritardo o dopo le 11:30
@@ -96,8 +96,8 @@ MAX_SIGNALS_PER_DAY = 4       # massimo di segnali al giorno; raggiunto l'obiett
 MAX_SIGNALS_SENT_PER_DAY = 4   # tetto di sicurezza: segnali inviati al giorno, annullati con Non eseguito inclusi
 STOP_AFTER_TP_STREAK = 2     # dopo questo numero di TP di fila i segnali si fermano per il giorno (0 = spento)
 MIN_SIGNAL_GAP_MIN = 10       # distanza minima tra due segnali (evita raffiche sulla stessa mossa)
-PACE_DEADLINE_FRAC = 0.6      # il target va raggiunto entro il 60% della finestra (~14:24): piu' tempo per risolversi
-QUOTA_FRAC = 0.5              # oltre il 50% della finestra (~13:00), se sei sotto target scatta il livello "quota"
+PACE_DEADLINE_FRAC = 0.6      # il target va raggiunto entro il 60% della finestra (~12:36): piu' tempo per risolversi
+QUOTA_FRAC = 0.5              # oltre il 50% della finestra (~11:30), se sei sotto target scatta il livello "quota"
 # --- Notizie forti (calendario economico) ---
 # Il bot NON puo' sapere in che verso andra' il prezzo dopo una notizia: evita tutte quelle forti.
 NEWS_FILTER = True
