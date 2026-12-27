@@ -47,6 +47,7 @@ def op_was_late(op):
 
 
 LATE_EXEC_MIN = 15
+PRICE_MAX_DIST = 3   # /prezzo entro 3 punti dal segnale: confermo; oltre non confermo
 
 
 def new_state(day):
@@ -71,17 +72,24 @@ def new_state(day):
 
 
 def load_state(day):
+    if not STATE_FILE.exists():
+        return new_state(day)  # primo avvio
     try:
         st = json.loads(STATE_FILE.read_text())
         if st.get("schema") != SCHEMA:
             raise ValueError("schema vecchio")
     except Exception:
-        return new_state(day)
+        # stato illeggibile: posizioni e contatori persi. Blocco i nuovi segnali finche' non scrivi /stato-ok
+        lost = new_state(day)
+        lost["state_lost"] = True
+        return lost
     if st["day"] != day:  # nuovo giorno: azzero i contatori, tengo offset Telegram e posizioni non chiuse
         fresh = new_state(day)
         fresh["tg_offset"] = st.get("tg_offset", 0)
         fresh["positions"] = st.get("positions", [])
         fresh["news"] = st.get("news")
+        fresh["state_lost"] = st.get("state_lost", False)
+        fresh["state_lost_alerted"] = st.get("state_lost_alerted", False)
         return fresh
     return st
 
@@ -363,7 +371,7 @@ def handle_news(st, now_rome, now_utc):
 
 
 def maybe_new_signal(st, df, now_rome):
-    if st["paused"] or st.get("done_today"):
+    if st["paused"] or st.get("done_today") or st.get("state_lost"):
         return
     if config.NEWS_FILTER:
         now_utc = now_rome.tz_convert("UTC").tz_localize(None).to_pydatetime()
@@ -489,6 +497,9 @@ def handle_commands(st):
         elif c in ("/stop", "/ferma", "/pausa"):
             st["paused"] = True
             notifier.send_notification("Nuovi segnali in pausa. I segnali aperti restano monitorati. /riprendi per riattivare.")
+        elif c == "/stato-ok":
+            st["state_lost"] = False
+            notifier.send_notification("Stato confermato. Nuovi segnali riattivati dal prossimo ciclo.")
         elif c == "/riprendi":
             st["paused"] = False
             st["done_today"] = False
@@ -524,6 +535,7 @@ def handle_commands(st):
                 + (f"Saldo di oggi sul virtuale: {core.fmt_usd(st['stats']['pnl_usd'], True)} | obiettivo {core.fmt_usd(-config.DAILY_LOSS_TARGET_USD, True)} | "
                    if core.target_mode() == "netto" else
                    f"Perdita cumulata oggi: {core.fmt_usd(st.get('loss_today', 0.0))} su {core.fmt_usd(config.DAILY_LOSS_TARGET_USD)} | ")
+                + ("STATO PERSO: nuovi segnali bloccati, scrivi /stato-ok dopo aver controllato il broker\n" if st.get("state_lost") else "")
                 + f"Segnali oggi: {st['signals_today']} | "
                 f"Pausa: {'si' if st['paused'] else 'no'} | Fatto: {'si' if st.get('done_today') else 'no'}\n"
                 f"Esiti: SL {s['SL']} | TP {s['TP']} | Chiusura {s['CHIUSURA']} | Ambigui {s['AMBIGUO']}\n"
@@ -560,15 +572,12 @@ def set_entry_price(st, arg):
     op = st["positions"][-1]
     ref = op.get("signal_entry", op["entry"])
     dist = abs(price - ref)
-    if dist > 5 and op.get("price_warned") != round(price, 2):
-        op["price_warned"] = round(price, 2)
+    if dist > PRICE_MAX_DIST:
         notifier.send_notification(
-            f"Prezzo {p2(price)} distante {dist:.2f} punti dal segnale ({p2(ref)}). Se e' il prezzo giusto, "
-            f"riscrivi lo stesso /prezzo {p2(price)} per confermarlo. Il segnale resta aperto.")
+            f"NON CONFERMATO: prezzo {p2(price)} distante {dist:.2f} punti dal segnale ({p2(ref)}). "
+            f"Confermo solo entro {PRICE_MAX_DIST} punti. Il segnale non cambia: se hai scritto male il prezzo, riscrivi /prezzo corretto; "
+            "se sei entrato fuori soglia, premi /noneseguito.")
         return
-    if dist > 2:
-        notifier.send_notification(
-            f"Attenzione: entrata a {dist:.2f} punti dal segnale (soglia consigliata: 2). Il bot la registra comunque.")
     was_pending = not op.get("confirmed", True)
     op["signal_entry"] = ref
     op["entry"] = price
@@ -639,6 +648,12 @@ def run_production(now_rome=None):
         return  # sabato/domenica: mercato chiuso
 
     st = load_state(now_rome.strftime("%Y-%m-%d"))
+    if st.get("state_lost") and not st.get("state_lost_alerted"):
+        st["state_lost_alerted"] = True
+        notifier.send_notification(
+            "STATO PERSO: il file di stato del bot non si legge. Posizioni aperte e contatori del giorno sono azzerati.\n"
+            "Controlla sul broker le posizioni aperte.\n"
+            "NUOVI SEGNALI BLOCCATI finche' non scrivi /stato-ok (lo sblocco solo dopo aver controllato).")
     handle_commands(st)
     handle_news(st, now_rome, now_utc.to_pydatetime())
     maybe_morning(st, now_rome)
