@@ -1,0 +1,49 @@
+name: Forward test pattern B
+
+on:
+  schedule:
+    - cron: "30 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  forward:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Ripristina stato forward test
+        uses: actions/cache/restore@v4
+        with:
+          path: forward_b.csv
+          key: forward-b-${{ github.run_id }}
+          restore-keys: |
+            forward-b-
+      - name: Esegui forward test
+        env:
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+        run: |
+          set -o pipefail
+          python forward_b.py 2>&1 | tee forward_b_report.txt
+      - name: Salva stato forward test
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: forward_b.csv
+          key: forward-b-${{ github.run_id }}
+      - name: Salva report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forward-b-report
+          path: |
+            forward_b_report.txt
+            forward_b.csv
+          if-no-files-found: warn
