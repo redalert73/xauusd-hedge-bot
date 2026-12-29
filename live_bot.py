@@ -73,7 +73,10 @@ def new_state(day):
 
 def load_state(day):
     if not STATE_FILE.exists():
-        return new_state(day)  # primo avvio
+        # file assente: cache scaduta oppure primo avvio. Stesso trattamento dello stato illeggibile
+        lost = new_state(day)
+        lost["state_lost"] = True
+        return lost
     try:
         st = json.loads(STATE_FILE.read_text())
         if st.get("schema") != SCHEMA:
@@ -651,9 +654,10 @@ def run_production(now_rome=None):
     if st.get("state_lost") and not st.get("state_lost_alerted"):
         st["state_lost_alerted"] = True
         notifier.send_notification(
-            "STATO PERSO: il file di stato del bot non si legge. Posizioni aperte e contatori del giorno sono azzerati.\n"
+            "STATO PERSO: il file di stato del bot manca o non si legge. Posizioni aperte e contatori del giorno sono azzerati.\n"
             "Controlla sul broker le posizioni aperte.\n"
-            "NUOVI SEGNALI BLOCCATI finche' non scrivi /stato-ok (lo sblocco solo dopo aver controllato).")
+            "NUOVI SEGNALI BLOCCATI finche' non scrivi /stato-ok (lo sblocco solo dopo aver controllato).\n"
+            "Se e' il primo avvio del bot, nessun problema: scrivi /stato-ok.")
     handle_commands(st)
     handle_news(st, now_rome, now_utc.to_pydatetime())
     maybe_morning(st, now_rome)

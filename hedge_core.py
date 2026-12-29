@@ -97,7 +97,7 @@ def daily_target(stats):
 def next_sl_usd(loss_today, net_today=None, target=None):
     """SL (in $) del prossimo segnale. None = obiettivo giornaliero gia' raggiunto.
     Modalita' netta: lo SL e' quanto serve per chiudere il giorno a -obiettivo, contando i TP gia' presi
-    (es. dopo un TP da +2.000 il prossimo SL e' 4.000), con un tetto MAX_SL_USD."""
+    (es. dopo un TP da +2.000 il prossimo SL e' limitato da MAX_SL_USD, 2.200$)."""
     if target is None:
         target = getattr(config, "DAILY_LOSS_TARGET_USD", 0)
     if not target:

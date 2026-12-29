@@ -37,10 +37,10 @@ MIRROR_LOT_RATIO = MIRROR_LOT / LOT_SIZE  # ~0.106: usato per i P&L in dollari
 # chiude la giornata, il bot manda un segnale di COMPLETAMENTO con SL = quanto manca (minimo MIN_COMPLETION_SL_USD).
 DAILY_LOSS_TARGET_USD = 2000.0
 DAILY_LOSS_TARGET_MULTI_USD = 2200.0   # obiettivo se il giorno non si chiude con un solo trade (es. dopo un TP)
-# "netto": l'obiettivo e' il SALDO del giorno, TP compresi. Dopo un TP da +2.000 il segnale successivo ha SL 4.000,
-# cosi' se viene toccato la giornata chiude a -2.000. "lordo": somma dei soli SL toccati (metodo precedente).
+# "netto": l'obiettivo e' il SALDO del giorno, TP compresi. Dopo un TP da +2.000 il segnale successivo ha SL 2.200$
+# (tetto MAX_SL_USD): se viene toccato la giornata chiude a circa -2.200$. "lordo": somma dei soli SL toccati (metodo precedente).
 DAILY_TARGET_MODE = "netto"
-MAX_SL_USD = 2200.0             # SL massimo per segnale (usato solo se il saldo di oggi e' positivo)
+MAX_SL_USD = 2200.0             # SL massimo per segnale: anche dopo un TP lo SL non supera 2.200$
 MIN_SL_USD = 2000.0             # SL minimo per segnale: mai sotto 2.000$
 MIN_COMPLETION_SL_USD = 300.0   # SL minimo del segnale di completamento (verifica lo "Stops level" di XAUUSD su MT5)
 
