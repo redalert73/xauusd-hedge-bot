@@ -148,7 +148,9 @@ def b_events(df, m15):
 
 def load_state():
     if os.path.exists(STATE):
-        st = pd.read_csv(STATE, parse_dates=["sig_time", "entry_time"])
+        # colonne testo: un "result" vuoto non deve diventare NaN (numero) altrimenti "CHIUSURA" non entra
+        st = pd.read_csv(STATE, parse_dates=["sig_time", "entry_time"], keep_default_na=False,
+                         dtype={"day": str, "loser": str, "status": str, "result": str})
         return st
     return pd.DataFrame(columns=COLS)
 
