@@ -348,6 +348,8 @@ def run_sequential(ctx, df, label, overrides, blind=False):
 
 def _eval(ctx, df, over, start=None, invert=False):
     """Esegue la simulazione con alcuni parametri cambiati. Ritorna statistiche sull'obiettivo in dollari."""
+    strat = over.get("_strategy")                      # parametri della strategia (RSI, EMA...), senza toccare il codice
+    over = {k: v for k, v in over.items() if not k.startswith("_")}
     saved = {k: getattr(config, k) for k in over}
     saved_start = ctx.start_m
     for k, v in over.items():
@@ -355,7 +357,7 @@ def _eval(ctx, df, over, start=None, invert=False):
     if start is not None:
         ctx.start_m = start.hour * 60 + start.minute
     try:
-        tr = sequential_trades(ctx, df, invert=invert)
+        tr = sequential_trades(ctx, df, params=strat, invert=invert)
         tgt = config.DAILY_LOSS_TARGET_USD or config.SL_USD
         all_days = sorted({int(ctx.day[i]) for i in range(ctx.n) if ctx.signal_ok(i)})
     finally:
@@ -413,6 +415,11 @@ def optimize_report(ctx, df):
          [(f"SL {x}$" + (f" + completamento, max {config.MAX_SIGNALS_PER_DAY + 1} segnali" if x < tgt else ""), dict({"SL_USD": float(x), "SL_POINTS": x / config.USD_PER_POINT},
                 **({"MAX_SIGNALS_PER_DAY": config.MAX_SIGNALS_PER_DAY + 1} if x < tgt else {})), None)
           for x in (1500, 1800, 2000, 2200) if x < config.SLIPPAGE_MAX_USD - 100]),
+        ("Strategia: parametri RSI ed EMA (nessuna modifica al codice)", "STRATEGY", [
+            ("RSI 80/20", {"_strategy": {"rsi_hi": 80, "rsi_rev": 20}}, None),
+            ("EMA 20/50/200", {"_strategy": {"ema_fast": 20, "ema_mid": 50, "ema_trend": 200}}, None),
+            ("RSI 80/20 + EMA 20/50/200", {"_strategy": {"rsi_hi": 80, "rsi_rev": 20, "ema_fast": 20, "ema_mid": 50, "ema_trend": 200}}, None),
+        ]),
         ("Take profit", "TP_USD", [(f"TP {x}$", {"TP_USD": float(x), "TP_POINTS": x / config.USD_PER_POINT}, None) for x in (2000, 2100, 2200)]),   # limite scelto: TP tra 2.000$ e 2.200$
     ]
     best = {}
@@ -448,7 +455,7 @@ def optimize_report(ctx, df):
         if start is not None:
             print(f"     SIGNAL_START = time({start.hour}, {start.minute})")
         for k, v in over.items():
-            if k.endswith("_POINTS"):
+            if k.endswith("_POINTS") or k.startswith("_"):
                 continue
             val = f"time({v.hour}, {v.minute})" if isinstance(v, time) else repr(v)
             print(f"     {k} = {val}")
